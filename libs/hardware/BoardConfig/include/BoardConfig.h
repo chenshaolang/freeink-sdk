@@ -97,10 +97,18 @@
 #else
 #define FREEINK_DRIVER_UC8253_MURPHY 0
 #endif
-// LilyGo T5 S3: raw-parallel ED047TC1 via LovyanGFX (M5GFX). External-bus driver.
-#if FREEINK_DEVICE_LILYGO
+// LilyGo T5 S3: raw-parallel ED047TC1 via LovyanGFX (M5GFX) — OR — via M5Unified/M5GFX.
+// FREEINK_DRIVER_LGFX_EPD is the original direct-LovyanGFX path (LgfxEpdDriver).
+// FREEINK_DRIVER_M5_LILYGO is the new M5.begin()-based path (M5LilyGoDriver).
+// Only one is active; FREEINK_DRIVER_M5_LILYGO takes priority when set.
+#if FREEINK_DEVICE_LILYGO && defined(FREEINK_M5_LILYGO) && FREEINK_M5_LILYGO
+#define FREEINK_DRIVER_M5_LILYGO 1
+#define FREEINK_DRIVER_LGFX_EPD 0
+#elif FREEINK_DEVICE_LILYGO
+#define FREEINK_DRIVER_M5_LILYGO 0
 #define FREEINK_DRIVER_LGFX_EPD 1
 #else
+#define FREEINK_DRIVER_M5_LILYGO 0
 #define FREEINK_DRIVER_LGFX_EPD 0
 #endif
 // M5Paper v1.1: ED047TC1 behind an IT8951E timing controller (its own framebuffer
@@ -539,11 +547,11 @@ constexpr BoardProfile DE_LINK = {Board::DeLink,
                                   NO_GAUGE};
 
 // --- LilyGo T5 S3 4.7" (ED047TC1 raw-parallel EPD) — ESP32-S3 -----------------
-// 960x540 16-gray raw parallel panel driven via LovyanGFX (FREEINK_DRIVER_LGFX_EPD);
-// the panel can't power up without the board's PMIC (TPS65185) + PCA9535 expander
-// sequence, which the board injects through LgfxEpdConfig::power (see the LilyGo
-// support doc). Geometry is the physical scan size; the driver's rotation puts the
-// reader UI in portrait. Display + GT911 touch + PWM backlight + the I2C fuel gauge
+// 960x540 raw scan panel; M5Unified exposes it as 540x960 portrait coordinates.
+// The panel can't power up without the board's PMIC (TPS65185) + PCA9535 expander
+// sequence, which the board injects through LgfxEpdConfig::power for the direct
+// LgfxEpd path, or performs before M5.begin() for the M5 wrapper path.
+// Display + GT911 touch + PWM backlight + the I2C fuel gauge
 // (BQ27220/BQ25896) are wired here. The user button (behind the PCA9535 expander),
 // PCF85063 RTC, and LoRa/GPS remain board-support — see docs/lilygo-t5s3-support.md.
 constexpr BoardProfile LILYGO_T5S3 = {
@@ -552,8 +560,13 @@ constexpr BoardProfile LILYGO_T5S3 = {
     InputStyle::DigitalButtons,  // only BOOT (GPIO0) is a direct GPIO; the user
                                  // button is behind the PCA9535 expander (board-support)
     DisplayController::LgfxEpd,
+#if FREEINK_DEVICE_LILYGO && defined(FREEINK_M5_LILYGO) && FREEINK_M5_LILYGO
+    540,
+    960,
+#else
     960,
     540,
+#endif
     {PIN_UNASSIGNED, PIN_UNASSIGNED, PIN_UNASSIGNED, PIN_UNASSIGNED, PIN_UNASSIGNED, PIN_UNASSIGNED,
      PIN_UNASSIGNED},                            // no SPI display pins: parallel bus lives in LgfxEpdConfig
     0,                                           // displaySpiHz n/a (external bus)
@@ -630,7 +643,7 @@ constexpr BoardProfile M5PAPER_V11 = {
 // device names leak into the display code.
 constexpr uint32_t cmax(uint32_t a, uint32_t b) { return a > b ? a : b; }
 constexpr uint32_t panelBytes(const BoardProfile& p) {
-  return static_cast<uint32_t>(p.displayWidth / 8) * p.displayHeight;
+  return static_cast<uint32_t>((p.displayWidth + 7) / 8) * p.displayHeight;
 }
 constexpr uint32_t MAX_FRAMEBUFFER_BYTES = cmax(
     cmax(cmax(FREEINK_DEVICE_X4 ? panelBytes(XTEINK_X4) : 0u, FREEINK_DEVICE_X3 ? panelBytes(XTEINK_X3) : 0u),
